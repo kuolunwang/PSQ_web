@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<title>PSQ test harness</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  iframe { border: 0; width: 100%; height: 100%; display: block; }
+  #out { white-space: pre-wrap; font: 13px monospace; padding: 8px; }
+</style>
+</head>
+<body>
+<!--
+  開發用測試頁（不需部署）。
+  ?mode=test                         → 執行單元與流程測試，結果輸出到 #out
+  ?mode=shot&step=result&case=pos    → 在 iframe 中把網站操作到指定步驟（供截圖）
+-->
+<iframe id="f" src="../index.html"></iframe>
+<div id="out"></div>
+<script>
+(function () {
+  var qs = new URLSearchParams(location.search);
+  var mode = qs.get('mode') || 'test';
+  var f = document.getElementById('f');
+  if (qs.get('w')) { f.style.width = qs.get('w') + 'px'; document.body.style.background = '#fff'; }
+  var out = document.getElementById('out');
+  var log = [];
+  var fails = 0;
+  function ok(cond, name) { log.push((cond ? 'PASS ' : 'FAIL ') + name); if (!cond) fails++; }
+
+  var CASES = {
+    // 7 是 / 2 不知道 → 7/20 = 0.35 陽性；男 8 歲 BMI 正常
+    pos:  { sex: 'M', age: 8,  h: 128, w: 26,  ans: 'YYYYYYYNNNNNNNNNNNNNUU' },
+    // 3 是 → 3/22 = 0.14 陰性；女 10 歲 BMI 23.4 肥胖
+    negheavy: { sex: 'F', age: 10, h: 140, w: 46, ans: 'YYYNNNNNNNNNNNNNNNNNNN' },
+    posheavy: { sex: 'M', age: 10, h: 140, w: 48, ans: 'YYYYYYYYNNNNNNNNNNNNNN' },
+    negok: { sex: 'F', age: 9, h: 132, w: 28, ans: 'YNNNNNNNNNNNNNNNNNNNNN' },
+    // 22 題全部不知道 → 無法計分 + 觀察建議
+    na:   { sex: 'M', age: 5,  h: 110, w: 18,  ans: 'UUUUUUUUUUUUUUUUUUUUUU' },
+    // 12 不知道 + 2 是 → 2/10 = 0.20 陰性
+    manyU: { sex: 'F', age: 6, h: 115, w: 20, ans: 'YYUUUUUUUUUUUUNNNNNNNN' }
+  };
+
+  f.addEventListener('load', function () {
+    var w = f.contentWindow, d = f.contentDocument;
+    w.confirm = function () { return true; };
+    w.print = function () { w.__printed = (w.__printed || 0) + 1; };
+    function $(s) { return d.querySelector(s); }
+    function click(s) { $(s).click(); }
+    function setVal(s, v) { var e = $(s); e.value = v; e.dispatchEvent(new w.Event('input', { bubbles: true })); e.dispatchEvent(new w.Event('change', { bubbles: true })); }
+    function visible(id) { return !d.getElementById(id).hidden; }
+
+    function fill(c) {
+      var now = new Date();
+      var by = now.getFullYear() - c.age, bm = now.getMonth() + 1;
+      $('#agree').click();
+      click('#btn-start');
+      $('input[name=sex][value=' + c.sex + ']').click();
+      setVal('#birth-year', String(by));
+      setVal('#birth-month', String(bm));
+      setVal('#height', String(c.h));
+      setVal('#weight', String(c.w));
+      $('#info-form').requestSubmit();
+      for (var i = 0; i < 22; i++) {
+        var r = $('input[name=q' + i + '][value=' + c.ans[i] + ']');
+        r.checked = true; r.dispatchEvent(new w.Event('change', { bubbles: true }));
+      }
+      $('#quiz-form').requestSubmit();
+    }
+    function restart() { click('#btn-restart'); }
+
+    if (mode === 'shot') {
+      var step = qs.get('step') || 'intro', c = CASES[qs.get('case') || 'pos'];
+      if (step === 'intro') return;
+      if (step === 'info' || step === 'info-err') {
+        $('#agree').click(); click('#btn-start');
+        if (step === 'info-err') {
+          $('input[name=sex][value=M]').click();
+          setVal('#birth-year', String(new Date().getFullYear() - 19)); setVal('#birth-month', '1');
+          setVal('#height', '120'); setVal('#weight', '22');
+          $('#info-form').requestSubmit();
+        }
+        return;
+      }
+      if (step === 'quiz') {
+        $('#agree').click(); click('#btn-start');
+        $('input[name=sex][value=M]').click();
+        setVal('#birth-year', String(new Date().getFullYear() - 8)); setVal('#birth-month', '1');
+        setVal('#height', '128'); setVal('#weight', '26');
+        $('#info-form').requestSubmit();
+        for (var i = 0; i < 5; i++) { var r = $('input[name=q' + i + '][value=' + c.ans[i] + ']'); r.checked = true; r.dispatchEvent(new w.Event('change', { bubbles: true })); }
+        w.scrollTo(0, 0);
+        return;
+      }
+      fill(c);
+      if (step === 'image') click('#btn-image');
+      if (step === 'print') {
+        // 把結果頁 DOM（去除 script）複製到最上層，讓 --print-to-pdf 印出真正的列印版面
+        var html = d.documentElement.outerHTML.replace(/<script[\s\S]*?<\/script>/gi, '')
+          .replace(/href="css\//g, 'href="../css/');
+        document.open(); document.write(html); document.close();
+      }
+      return;
+    }
+
+    /* ----------------------------- 單元測試 ----------------------------- */
+    var P = w.PSQ;
+    function BMI_ROWS_OK() {
+      var rows = w.BMI_ROWS;
+      if (rows.length !== 32) return false;
+      return rows.every(function (x, i) {
+        return x[0] === 2 + i * 0.5 && x[1] < x[2] && x[2] < x[3] && x[4] < x[5] && x[5] < x[6];
+      });
+    }
+    var now = new Date(2026, 11, 14); // 2026/12
+    ok(P.calcAgeMonths(2024, 12, now) === 24, '2024/12 生 → 24 個月');
+    ok(P.calcAgeMonths(2008, 1, now) === 18 * 12 + 11, '2008/01 生 → 18 歲 11 個月');
+    ok(P.ageText(101) === '8 歲 5 個月', 'ageText');
+    ok(P.calcBmi(140, 46) === 23.5, 'BMI 140cm 46kg = 23.5 (got ' + P.calcBmi(140, 46) + ')');
+
+    var r = P.bmiRef('M', 24); ok(r.age === 2 && r.under === 14.2 && r.over === 17.4 && r.obese === 18.3, '男 2 歲 0 月 → 2.0 列');
+    r = P.bmiRef('M', 8 * 12 + 5); ok(r.age === 8 && r.over === 19.0 && r.obese === 21.6, '男 8 歲 5 月 → 8.0 列 (got ' + r.age + ')');
+    r = P.bmiRef('M', 8 * 12 + 6); ok(r.age === 8.5 && r.over === 19.3 && r.obese === 22.0, '男 8 歲 6 月 → 8.5 列 (got ' + r.age + ')');
+    r = P.bmiRef('F', 7 * 12 + 11); ok(r.age === 7.5 && r.under === 13.7 && r.over === 18.0 && r.obese === 20.3, '女 7 歲 11 月 → 7.5 列');
+    r = P.bmiRef('F', 15 * 12); ok(r.age === 15 && r.under === 16.7 && r.over === 22.7 && r.obese === 25.2, '女 15 歲 → 15.0 列');
+    r = P.bmiRef('M', 17 * 12 + 5); ok(r.age === 17 && r.over === 23.5, '男 17 歲 5 月 → 17.0 列');
+    r = P.bmiRef('M', 17 * 12 + 6); ok(r.age === 17.5 && r.under === 18.0 && r.over === 23.6 && r.obese === 25.6, '男 17 歲 6 月 → 17.5 列');
+    r = P.bmiRef('F', 18 * 12 + 11); ok(r.age === 17.5 && r.under === 17.3 && r.over === 22.7 && r.obese === 25.3, '女 18 歲 11 月 → 沿用 17.5 列');
+    ok(BMI_ROWS_OK(), 'BMI 表 32 列、每半歲一列、過輕 < 過重 < 肥胖');
+    ok(P.bmiClass(17.39, P.bmiRef('M', 24)) === 'normal', '17.39 正常');
+    ok(P.bmiClass(17.4, P.bmiRef('M', 24)) === 'over', '達 17.4 過重');
+    ok(P.bmiClass(18.3, P.bmiRef('M', 24)) === 'obese', '達 18.3 肥胖');
+    ok(P.bmiClass(14.1, P.bmiRef('M', 24)) === 'under', '未滿 14.2 過輕');
+
+    function A(s) { var o = {}; for (var i = 0; i < s.length; i++) o[i] = s[i]; return o; }
+    var s = P.scorePsq(A('YYYYYYYNNNNNNNNNNNNNUU')); ok(s.status === 'pos' && Math.abs(s.value - 0.35) < 1e-9, '7/20 = 0.35 陽性');
+    s = P.scorePsq(A('YYYYYYYNNNNNNNNNNNNNNN')); ok(s.status === 'neg', '7/22 = 0.318 陰性');
+    s = P.scorePsq(A('YYYYYYYNNNNNNNNNNNNNUU')); ok(s.status === 'pos', '7/20 = 0.35 陽性（不知道會縮小分母）');
+    s = P.scorePsq(A('YYYYYYYYNNNNNNNNNNNNNN')); ok(s.status === 'pos', '8/22 = 0.36 陽性');
+    s = P.scorePsq(A('UUUUUUUUUUUNNNNNNNNNNN')); ok(s.status === 'neg' && s.denom === 11, '11 題不知道 → 仍可計分');
+    s = P.scorePsq(A('UUUUUUUUUUUUNNNNNNNNNN')); ok(s.status === 'neg' && s.denom === 10, '12 題不知道 → 仍可計分（不設上限）');
+    s = P.scorePsq(A('UUUUUUUUUUUUUUUUUUUUUY')); ok(s.status === 'pos' && s.value === 1, '21 題不知道 + 1 是 → 1/1 = 1.00 陽性');
+    s = P.scorePsq(A('UUUUUUUUUUUUUUUUUUUUUN')); ok(s.status === 'neg' && s.value === 0, '21 題不知道 + 1 否 → 0/1 陰性');
+    s = P.scorePsq(A('UUUUUUUUUUUUUUUUUUUUUU')); ok(s.status === 'na', '全部不知道 → 無法計分（不除以 0）');
+    s = P.scorePsq(A('YYYYYYYYYYYYYYYYYYYYYY')); ok(s.value === 1, '全是 = 1');
+
+    /* ----------------------------- 流程測試 ----------------------------- */
+    ok(visible('step-intro') && $('#btn-start').disabled, '首頁：未勾選前不能開始');
+    ok(d.querySelectorAll('#disclaimer-list li').length === 5, '5 條注意事項');
+
+    // 年齡不符
+    $('#agree').click(); click('#btn-start');
+    ok(visible('step-info'), '進入基本資料');
+    $('input[name=sex][value=M]').click();
+    setVal('#birth-year', String(new Date().getFullYear() - 19)); setVal('#birth-month', String(new Date().getMonth() + 1));
+    setVal('#height', '170'); setVal('#weight', '60');
+    $('#info-form').requestSubmit();
+    ok(visible('step-info') && !$('#info-error').hidden && /不在適用範圍/.test($('#info-error').textContent), '19 歲被擋下');
+    var Y0 = new Date().getFullYear();
+    var opts = Array.prototype.map.call(d.querySelectorAll('#birth-year option'), function (o) { return o.textContent; });
+    ok(opts[1] === Y0 + ' ✕' && opts.length === 27, '年份選單含今年到 25 年前，今年標 ✕');
+    ok(opts.indexOf(String(Y0 - 2)) > 0 && opts.indexOf(String(Y0 - 18)) > 0 && opts.indexOf((Y0 - 20) + ' ✕') > 0, '範圍內年份無標註，20 年前標 ✕');
+    ok(/適用年齡：2 歲至 18 歲/.test($('#age-range-note').textContent), '顯示適用年齡範圍');
+    log.push('範圍說明：' + $('#age-range-note').textContent);
+    // 1 歲：可選但會被擋下
+    setVal('#birth-year', String(Y0 - 1)); setVal('#birth-month', String(new Date().getMonth() + 1));
+    $('#info-form').requestSubmit();
+    ok(visible('step-info') && /1 歲/.test($('#info-error').textContent) && /不在適用範圍/.test($('#info-error').textContent), '1 歲可選但被擋下');
+    restart();
+
+    // 陽性
+    fill(CASES.pos);
+    ok(visible('step-result'), '陽性案例：到結果頁');
+    var rep = $('#report').textContent;
+    ok(/0\.35/.test(rep) && /陽性/.test(rep), '報告含 0.35 陽性');
+    var al = $('.rp-alert');
+    ok(al && /建議就醫評估（耳鼻喉科或小兒科）/.test(al.textContent) && /PSQ 結果為陽性/.test(al.textContent) && !/BMI/.test(al.textContent), '陽性 → 紅色警示，原因只有 PSQ');
+    ok(al && $('#report').firstElementChild.nextElementSibling === al, '警示位於報告最上方');
+    ok(al && w.getComputedStyle(al).backgroundColor === 'rgb(198, 40, 40)', '警示為紅底');
+    ok(/作答日期/.test(rep) && /顱顏異常/.test(rep), '報告含日期與特殊狀況提醒');
+    ok(d.querySelectorAll('.rp-table tbody tr:not(.grp)').length === 22, '作答紀錄 22 題');
+    ok(/打鼾4 \/ 4|4 \/ 4打鼾/.test(rep.replace(/\s+/g, '')) || /4\/4打鼾/.test(rep.replace(/\s+/g, '')), '面向：打鼾 4/4');
+    ok(!$('#btn-copy') && !/病歷摘要/.test(d.body.textContent), '已移除「複製病歷摘要」');
+    ok(/對照 8\.0 歲/.test(rep) && /過重 ≥ 19\.0/.test(rep) && /肥胖 ≥ 21\.6/.test(rep), '報告 BMI 對照 8.0 歲列');
+    click('#btn-pdf'); ok(w.__printed === 1, '儲存 PDF 觸發 print()');
+
+    // 修改答案 → 結果更新
+    click('[data-go=quiz]');
+    ok(visible('step-quiz'), '修改答案回到問卷');
+    var r0 = $('input[name=q0][value=N]'); r0.checked = true; r0.dispatchEvent(new w.Event('change', { bubbles: true }));
+    $('#quiz-form').requestSubmit();
+    ok(/0\.30/.test($('#report').textContent) && /陰性/.test($('#report').textContent), '改 1 題後 6/20 = 0.30 陰性');
+    restart();
+    ok(visible('step-intro') && !$('#agree').checked && $('#progress-text').textContent === '0 / 22', '重新填寫清空');
+
+    // 陰性 + 肥胖
+    fill(CASES.negheavy);
+    rep = $('#report').textContent;
+    al = $('.rp-alert');
+    ok(/陰性/.test(rep) && al && /建議就醫評估（耳鼻喉科或小兒科）/.test(al.textContent) && /屬於「肥胖」/.test(al.textContent) && !/PSQ/.test(al.textContent), '陰性 + 肥胖 → 同一紅色警示，原因為 BMI');
+    ok(!/PSQ 結果為陰性。但/.test(rep), '陰性 + 肥胖 → 不顯示一般陰性說明');
+    ok($('.rp-info dd.flag') && /肥胖/.test($('.rp-info dd.flag').textContent), 'BMI 欄位標紅');
+    restart();
+    // 陽性 + 肥胖 → 一個警示列出兩個原因
+    fill(CASES.posheavy);
+    al = d.querySelectorAll('.rp-alert');
+    ok(al.length === 1 && al[0].querySelectorAll('li').length === 2, '陽性 + 肥胖 → 一個警示、兩個原因');
+    restart();
+    // 陰性 + 正常 → 無警示
+    fill(CASES.negok);
+    ok(!$('.rp-alert') && /PSQ 結果為陰性。但/.test($('#report').textContent), '陰性 + 正常 → 無紅色警示');
+    restart();
+
+    // 無法計分
+    fill(CASES.na);
+    rep = $('#report').textContent;
+    ok(/無法計分/.test(rep) && /22 題皆回答「不知道」/.test(rep), '全部不知道 → 無法計分');
+    ok(/花幾個晚上觀察孩子的睡眠情況/.test(rep) && /其他照顧者/.test(rep) && /錄影記錄並諮詢醫師/.test(rep), '全部不知道 → 顯示觀察建議三段');
+    ok(!/PSQ 結果為陰性/.test(rep) && !/PSQ 結果為陽性/.test(rep), '全部不知道 → 不顯示陰陽性建議');
+    ok(d.querySelectorAll('.rp-advice li.strong p').length === 3, '觀察建議為同一框內三段');    restart();
+    // 12 題不知道仍正常計分
+    fill(CASES.manyU);
+    rep = $('#report').textContent;
+    ok(/0\.20/.test(rep) && /陰性/.test(rep) && !/無法計分/.test(rep), '12 題不知道 + 2 是 → 2/10 = 0.20 陰性');
+    restart();
+
+    // 未作答檢查
+    $('#agree').click(); click('#btn-start');
+    $('input[name=sex][value=F]').click();
+    setVal('#birth-year', String(new Date().getFullYear() - 6)); setVal('#birth-month', '1');
+    setVal('#height', '115'); setVal('#weight', '20');
+    $('#info-form').requestSubmit();
+    $('#quiz-form').requestSubmit();
+    ok(visible('step-quiz') && d.querySelectorAll('.q.missing').length === 22, '未作答 → 22 題紅框');
+
+    // 隱私：沒有寫入任何儲存
+    ok(w.localStorage.length === 0 && w.sessionStorage.length === 0 && d.cookie === '', '無 localStorage / sessionStorage / cookie');
+
+    // 圖片（toBlob 為非同步）
+    restart(); fill(CASES.pos); click('#btn-image');
+    setTimeout(function () {
+      var img = d.querySelector('#modal-body img');
+      ok(!$('#modal').hidden && img, '儲存圖片開啟對話框');
+      var done = function () {
+        if (img) log.push('圖片尺寸：' + img.naturalWidth + ' x ' + img.naturalHeight);
+        ok(img && img.naturalWidth === 1520 && img.naturalHeight > 2000, '圖片已產生 (2x)');
+        log.unshift((fails ? 'RESULT: ' + fails + ' FAILED' : 'RESULT: ALL PASS') + '\n');
+        f.style.display = 'none';
+        out.textContent = log.join('\n');
+      };
+      if (img && !img.complete) img.onload = done; else done();
+    }, 1500);
+  });
+})();
+</script>
+</body>
+</html>
