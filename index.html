@@ -119,8 +119,24 @@
   <!-- ===================== 4. 結果 ===================== -->
   <section id="step-result" class="step" hidden>
     <div class="export-bar no-print">
-      <button type="button" id="btn-pdf"   class="btn primary">儲存 PDF</button>
-      <button type="button" id="btn-image" class="btn">儲存圖片</button>
+      <button type="button" id="btn-pdf" class="btn primary">
+        <!-- 文件圖示（含 PDF 字樣） -->
+        <svg class="export-ico" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M7 12V5a2 2 0 0 1 2-2h11l6 6v3M20 3v6h6M7 26v1a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2v-1"/>
+          <rect class="fill" x="2" y="12" width="28" height="14" rx="2.5"/>
+          <text x="16" y="22.6" text-anchor="middle">PDF</text>
+        </svg>
+        <span class="export-txt"><b>儲存 PDF</b><small>適合列印給醫師看</small></span>
+      </button>
+      <button type="button" id="btn-image" class="btn">
+        <!-- 相片圖示 -->
+        <svg class="export-ico" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <rect x="3" y="5" width="26" height="22" rx="3"/>
+          <circle class="fill" cx="10.5" cy="12" r="2.5"/>
+          <path d="M3.5 24l7.5-7 5 4.5 6-6.5 6.5 7"/>
+        </svg>
+        <span class="export-txt"><b>儲存圖片</b><small>方便手機查看分享</small></span>
+      </button>
     </div>
     <p class="muted no-print export-tip">儲存 PDF：在列印視窗中選擇「另存為 PDF」或「儲存為 PDF」。也可以直接截圖此畫面。</p>
 

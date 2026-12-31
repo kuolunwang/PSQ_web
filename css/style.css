@@ -143,7 +143,13 @@ select:focus, input[type=number]:focus { outline: none; border-color: var(--c-pr
 
 /* ---------- result / report ---------- */
 .export-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.export-bar .btn { padding: 10px 6px; font-size: .95rem; }
+.export-bar .btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px 6px; }
+.export-ico { flex: none; width: 36px; height: 36px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.export-ico .fill { fill: currentColor; stroke: none; }
+.export-ico text { fill: var(--c-primary); stroke: none; font: 800 10px Arial, sans-serif; }
+.export-txt { line-height: 1.35; }
+.export-txt b { display: block; font-size: 1.05rem; }
+.export-txt small { display: block; font-size: .8rem; font-weight: 400; }
 .export-tip { font-size: .85rem; margin: 8px 0 14px; }
 
 .report { background: #fff; border-radius: var(--radius); padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.06); font-size: 15px; }
@@ -224,12 +230,14 @@ table.rp-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
   .q { display: grid; grid-template-columns: 1fr 300px; align-items: center; gap: 16px; }
   .q-text { margin-bottom: 0; }
   .rp-domains { grid-template-columns: repeat(6, 1fr); }
+  .export-bar .btn { flex-direction: row; gap: 14px; }
+  .export-txt { text-align: left; }
 }
 @media screen and (max-width: 440px) {
   .rp-info { grid-template-columns: 1fr; }
 }
 @media (max-width: 380px) {
-  .export-bar .btn { font-size: .85rem; }
+  .export-txt small { font-size: .75rem; }
 }
 
 /* ---------- 列印 / PDF ---------- */
